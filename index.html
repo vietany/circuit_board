@@ -175,8 +175,8 @@ controls.enablePan = false;
 controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
 controls.update();
 
-scene.add(new THREE.AmbientLight(0xffffff, 0.5));
-scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 0.25));
+scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 0.35));
 const sun = new THREE.DirectionalLight(0xffffff, 0.45);
 sun.position.set(4, 10, 6);
 sun.castShadow = true;
@@ -297,6 +297,13 @@ function batteryCatalog() {
   if (!BATT.list) {
     if (!templates.battery) return [];
     templates.battery.updateMatrixWorld(true);
+    templates.battery.traverse((o) => {
+      if (!o.isMesh) return;
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
+        if (m.metalness !== undefined) m.metalness = Math.min(m.metalness, 0.1);
+        if (m.roughness !== undefined) m.roughness = Math.max(m.roughness, 0.4);
+      });
+    });
     const list = [];
     templates.battery.traverse((o) => {
       // Trình nạp GLB đổi dấu cách thành dấu gạch dưới: chấp nhận cả hai dạng
@@ -342,7 +349,7 @@ function cellTemplate(item) {
 function addPins(g, dx, info) {
   info.pins = [];
   for (const s of [-1, 1]) {
-    const m = new THREE.MeshStandardMaterial({ color: 0xbdbdbd, metalness: 0.6, roughness: 0.3, emissive: 0x000000 });
+    const m = new THREE.MeshStandardMaterial({ color: 0xc8c8c8, metalness: 0.2, roughness: 0.45, emissive: 0x000000 });
     const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.12, 6), m);
     pin.position.set((s * dx) / 2, 0.04, 0);
     g.add(pin);
