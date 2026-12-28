@@ -1,0 +1,1414 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mô phỏng lắp mạch trên bảng</title>
+<style>
+  body { margin: 0; font-family: sans-serif; overflow: hidden; background: #dfe9f3; }
+  #ui { position: absolute; top: 10px; left: 10px; width: 230px; background: rgba(255,255,255,0.94);
+        padding: 12px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.2); }
+  #ui h3 { margin: 10px 0 4px; font-size: 15px; }
+  button { margin: 3px 3px 3px 0; padding: 6px 9px; cursor: pointer; border: 1px solid #999;
+           border-radius: 4px; background: #f3f3f3; font-size: 13px; }
+  button.active { background: #1976d2; color: #fff; border-color: #0d47a1; }
+  #info { position: absolute; bottom: 44px; left: 10px; background: rgba(255,255,255,0.94);
+          padding: 8px 12px; border-radius: 8px; font-size: 15px; max-width: 80%; }
+  #hint { position: absolute; bottom: 10px; left: 10px; background: rgba(0,0,0,0.6); color: #fff;
+          padding: 6px 10px; border-radius: 6px; font-size: 13px; }
+  #helpBtn { position: absolute; top: 10px; right: 10px; width: 34px; height: 34px; border-radius: 50%;
+             border: 1px solid #555; background: #fff; font-size: 17px; font-weight: bold; cursor: pointer; z-index: 5; }
+  #helpPanel { position: absolute; top: 54px; right: 10px; width: 300px; max-height: 80vh; overflow: auto;
+               background: rgba(255,255,255,0.97); padding: 12px 14px; border-radius: 8px; font-size: 13px;
+               line-height: 1.5; display: none; box-shadow: 0 2px 10px rgba(0,0,0,0.25); z-index: 5; }
+  #helpPanel.show { display: block; }
+  #helpPanel h4 { margin: 8px 0 3px; font-size: 14px; }
+  #helpPanel ul { margin: 0; padding-left: 18px; }
+  #card { position: absolute; right: 10px; bottom: 10px; width: 300px; background: rgba(255,255,255,0.97);
+          padding: 12px 14px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.25); display: none;
+          font-size: 13px; z-index: 5; }
+  #card.show { display: block; }
+  #card table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  #card td { padding: 3px 0; border-bottom: 1px solid #eee; }
+  #cardClose { float: right; border: none; background: none; font-size: 18px; cursor: pointer; }
+  #cardFoot { margin-top: 8px; font-size: 11px; color: #555; line-height: 1.4; }
+  canvas { display: block; touch-action: none; }
+  body { touch-action: none; }
+  #ui, #helpPanel, #card, #info, #hint { touch-action: auto; }
+  @media (pointer: coarse) {
+    button { min-height: 44px; min-width: 44px; font-size: 15px; margin: 4px 4px 4px 0; padding: 8px 12px; }
+    #ui { width: 240px; max-height: 70vh; overflow: auto; }
+    #helpBtn { width: 44px; height: 44px; font-size: 20px; }
+    #helpPanel { width: min(90vw, 340px); font-size: 14px; }
+    #card { width: min(90vw, 320px); }
+    #info, #hint { font-size: 14px; }
+  }
+</style>
+</head>
+<body>
+<div id="ui">
+  <h3>Công cụ</h3>
+  <div>
+    <button data-tool="interact">Tương tác</button>
+    <button data-tool="wire">Nối dây</button>
+    <button data-tool="drag">Kéo thả</button>
+    <button data-tool="delete">Xóa</button>
+    <button id="clear">Làm lại bảng</button>
+    <button id="resetView">Đặt lại góc nhìn</button>
+    <button id="resetBoard">Đặt lại vị trí bảng</button>
+    <button id="cancelTool">Hủy thao tác</button>
+  </div>
+  <h3>Linh kiện</h3>
+  <div id="parts"></div>
+  <h3>Mạch mẫu</h3>
+  <div id="samples"></div>
+  <div id="sampleName" style="margin-top:6px;font-size:13px;color:#333;"></div>
+</div>
+<div id="card">
+  <button id="cardClose">×</button>
+  <b id="cardName"></b>
+  <div id="cardDesc" style="color:#444;margin-top:2px"></div>
+  <table id="cardVals"></table>
+  <div id="cardFoot">V: điện áp (mức đẩy của điện). A: dòng điện (lượng điện chạy qua mỗi giây). Ω: điện trở (mức cản dòng). W: công suất (điện năng dùng hoặc cung cấp mỗi giây). Đây là mô phỏng đơn giản để học khái niệm.</div>
+</div>
+<div id="info">Trạng thái: -</div>
+<div id="hint"></div>
+<button id="helpBtn" title="Hướng dẫn">?</button>
+<div id="helpPanel">
+  <h4>Hướng dẫn thao tác</h4>
+  <ul>
+    <li><b>Chung:</b> chuột trái hoặc chạm để đặt linh kiện, tương tác hoặc nối dây theo công cụ đang chọn. Chuột phải kéo, hoặc một ngón kéo ngoài bảng, để xoay góc nhìn. Lăn chuột hoặc hai ngón để phóng to. Esc hoặc nút Hủy thao tác để thoát.</li>
+    <li><b>Kéo thả (công cụ riêng):</b> giữ chuột trên linh kiện rồi kéo đến lỗ khác. Giữ chuột trên khoảng bảng trống để kéo cả bảng. Giữ chuột ngoài bảng để xoay góc nhìn.</li>
+    <li><b>Tương tác (công cụ riêng):</b> chạm công tắc để bật tắt, chạm linh kiện để xem thông số.</li>
+    <li><b>Xem thông số:</b> bấm vào linh kiện để camera bay tới và hiện thông số (V, A, W, Ω) ở góc phải dưới.</li>
+    <li><b>Bảng breadboard:</b> các lỗ cùng cột, cùng nửa bảng được nối với nhau. Hai hàng sát mép (đỏ và xanh) là đường cấp nguồn.</li>
+  </ul>
+  <h4>Linh kiện</h4>
+  <ul>
+    <li><b>Pin:</b> cực + có nắp đỏ, cực - không có nắp. Cắm hai chân vào hai lỗ trống.</li>
+    <li><b>Công tắc:</b> bấm vào công tắc để đóng hoặc mở mạch.</li>
+    <li><b>Bóng đèn, đèn dây tóc:</b> sáng khi có đường đi kín qua nó. Đèn dây tóc phải sáng thì pin mặt trời gần nó mới phát điện.</li>
+    <li><b>Quạt:</b> quay khi có điện.</li>
+    <li><b>Điện gió, thủy điện:</b> quay khi đang phát điện.</li>
+    <li><b>Pin mặt trời:</b> phát điện khi đèn dây tóc đang sáng và đặt gần nó (trong khoảng 3 ô).</li>
+  </ul>
+  <h4>Thông số định mức</h4>
+  <table style="width:100%;border-collapse:collapse;font-size:12px">
+    <tr><th align="left">Linh kiện</th><th align="left">Định mức</th><th align="left">Ghi chú</th></tr>
+    <tr><td>Pin</td><td>6 V, 6 W</td><td>Cung cấp tối đa 6 W</td></tr>
+    <tr><td>Điện gió</td><td>6 V, 10 W</td><td>Quay theo phần công suất đang dùng</td></tr>
+    <tr><td>Thủy điện</td><td>6 V, 15 W</td><td>Quay theo phần công suất đang dùng</td></tr>
+    <tr><td>Pin mặt trời</td><td>6 V, 5 W</td><td>Phát theo độ sáng đèn mặt trời</td></tr>
+    <tr><td>Đèn dây tóc (mặt trời)</td><td>6 V, 6 W</td><td>Tiêu thụ 6 W, cung cấp ánh sáng cho pin mặt trời</td></tr>
+    <tr><td>Bóng đèn</td><td>6 V, 5 W</td><td>Đạt 100% khi nhận đủ 5 W</td></tr>
+    <tr><td>Quạt</td><td>6 V, 8 W</td><td>Quay nhanh khi nhận đủ 8 W</td></tr>
+    <tr><td>Công tắc</td><td>Không tiêu thụ</td><td>Đóng hoặc mở mạch</td></tr>
+  </table>
+  <p style="margin:6px 0">Độ sáng và tốc độ quay tỉ lệ với công suất nhận được: nguồn đủ thì đạt định mức, không vượt quá. Nếu nhiều thiết bị dùng chung một nguồn yếu, tất cả đều yếu đi theo tỉ lệ.</p>
+  <h4>Dây nối</h4>
+  <ul>
+    <li><b>Nối dây (công cụ riêng):</b> chọn công cụ Nối dây, rồi chạm lỗ đầu và lỗ cuối. Đang chờ nối thì lỗ đầu có màu xanh lá.</li>
+    <li><b>Dây mềm:</b> dây tự rủ xuống, trượt theo và tránh linh kiện. Ở công cụ Kéo thả, giữ chuột trên dây rồi kéo để uốn. Mỗi sợi chỉ kéo dài thêm tối đa 15%, thả ra không tự bật về chỗ cũ.</li>
+    <li><b>Xóa:</b> chọn công cụ Xóa rồi bấm vào dây hoặc linh kiện.</li>
+    <li><b>Dây có dòng:</b> dây sáng vàng khi nối với nguồn đang hoạt động.</li>
+  </ul>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+// ================= Cấu hình =================
+const CELL = 0.3;      // khoảng cách giữa hai lỗ liền kề (đơn vị 3D)
+const COLS = 30;       // số cột lỗ
+
+// Hàng r: 0-4 nửa trên (nối theo cột), 5-9 nửa dưới, 10 = hàng nguồn dương, 11 = hàng âm
+const ROW_Z = [];
+for (let r = 0; r < 5; r++) ROW_Z[r] = -1.4 + r * 0.2;
+for (let r = 5; r < 10; r++) ROW_Z[r] = 0.1 + (r - 5) * 0.2;
+ROW_Z[10] = -1.8;
+ROW_Z[11] = 1.2;
+const RAIL_P = 10, RAIL_N = 11;
+
+const KINDS = {
+  battery: { label: 'Pin',                     dx: 3, color: 0x37474f, source: true },
+  wind:    { label: 'Máy phát điện gió',       dx: 3, color: 0xf5f5f5, source: true },
+  hydro:   { label: 'Thủy điện',               dx: 3, color: 0x9e9e9e, source: true },
+  solar:   { label: 'Pin mặt trời',            dx: 3, color: 0x0d47a1, source: true },
+  sunlamp: { label: 'Đèn dây tóc (mặt trời)',  dx: 3, color: 0x5d4037, load: true },
+  bulb:    { label: 'Bóng đèn',                dx: 3, color: 0xb0bec5, load: true },
+  fan:     { label: 'Quạt',                    dx: 3, color: 0xe0e0e0, load: true },
+  switch:  { label: 'Công tắc',                dx: 2, color: 0xef6c00, switch: true },
+};
+// Tên file GLB tương ứng (nếu có trong thư mục models/)
+// Công suất định mức (W). Nguồn: công suất cung cấp tối đa. Thiết bị: công suất tiêu thụ khi đủ điện.
+const RATED = {
+  battery: { V: 6, W: 6 }, wind: { V: 6, W: 10 }, hydro: { V: 6, W: 15 }, solar: { V: 6, W: 5 },
+  sunlamp: { V: 6, W: 6 }, bulb: { V: 6, W: 5 }, fan: { V: 6, W: 8 }, switch: { V: 6, W: 0 },
+};
+const FILES = { wind: 'wind_turbine', solar: 'solar_panel', sunlamp: 'bulb', bulb: 'bulb',
+                battery: 'battery', hydro: 'hydro', fan: 'fan', switch: 'switch' };
+const SPIN = { wind: 0.05, hydro: 0.12, fan: 0.25 };
+const WIRE_COLORS = [0xd32f2f, 0x212121, 0xfdd835, 0x43a047];
+
+// ================= Three.js =================
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xe8eef4);
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 8, 7);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0, 0);
+controls.enablePan = false;
+controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+controls.update();
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 0.25));
+const sun = new THREE.DirectionalLight(0xffffff, 0.45);
+sun.position.set(4, 10, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -7;
+sun.shadow.camera.right = 7;
+sun.shadow.camera.top = 5;
+sun.shadow.camera.bottom = -5;
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far = 40;
+sun.shadow.camera.updateProjectionMatrix();
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+
+const boardGroup = new THREE.Group();
+scene.add(boardGroup);
+
+// Bảng breadboard
+const board = new THREE.Mesh(
+  new THREE.BoxGeometry(COLS * CELL + 0.6, 0.08, 3.9),
+  new THREE.MeshStandardMaterial({ color: 0xc9c0a8, roughness: 0.95, metalness: 0 })
+);
+board.position.set(0, -0.04, -0.3);
+board.castShadow = true;
+board.receiveShadow = true;
+boardGroup.add(board);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ color: 0x5f6f68, roughness: 1, metalness: 0 }));
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -0.09;
+ground.receiveShadow = true;
+scene.add(ground);
+boardGroup.add(board);
+
+const xOf = (c) => (c - (COLS - 1) / 2) * CELL;
+const hk = (c, r) => c + ',' + r;
+const parseKey = (k) => { const [c, r] = k.split(',').map(Number); return { c, r }; };
+const holePos = (k) => { const { c, r } = parseKey(k); return new THREE.Vector3(xOf(c), 0.1, ROW_Z[r]); };
+const compPos = (kind, c, r) => {
+  const dx = KINDS[kind].dx;
+  return new THREE.Vector3((xOf(c) + xOf(c + dx)) / 2, 0, ROW_Z[r]);
+};
+
+// Lỗ cắm
+const holeMeshes = {};
+const holeGeo = new THREE.CylinderGeometry(0.03, 0.03, 0.02, 8);
+for (let c = 0; c < COLS; c++) {
+  for (let r = 0; r < 12; r++) {
+    let col = 0x2a2a2a;
+    if (r === RAIL_P) col = 0xc62828;
+    if (r === RAIL_N) col = 0x1565c0;
+    const m = new THREE.Mesh(holeGeo, new THREE.MeshStandardMaterial({ color: col }));
+    m.position.set(xOf(c), 0.02, ROW_Z[r]);
+    boardGroup.add(m);
+    holeMeshes[hk(c, r)] = m;
+  }
+}
+
+// ================= Nạp GLB (nếu có) =================
+const gltfLoader = new THREE.GLTFLoader();
+const templates = {};
+Object.keys(FILES).forEach((k) => {
+  gltfLoader.load('models/' + FILES[k] + '.glb',
+    (g) => { templates[k] = g.scene; }, undefined, () => {});
+});
+
+// ================= Tạo linh kiện =================
+function makeHalo() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const ctx = cv.getContext('2d');
+  const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,230,160,1)');
+  grad.addColorStop(0.25, 'rgba(255,190,90,0.6)');
+  grad.addColorStop(1, 'rgba(255,160,60,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(cv);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: tex, color: 0xffffff, transparent: true, opacity: 0,
+    depthWrite: false, blending: THREE.AdditiveBlending
+  }));
+  halo.scale.set(1.6, 1.6, 1);
+  halo.position.y = 0.38;
+  return halo;
+}
+const SILVER = new THREE.MeshStandardMaterial({ color: 0xbdbdbd, metalness: 0.6, roughness: 0.3 });
+const mat = (c) => new THREE.MeshStandardMaterial({ color: c });
+
+function buildComp(kind) {
+  const K = KINDS[kind];
+  const dx = K.dx * CELL;
+  const g = new THREE.Group();
+  const info = { glow: [], rotor: null, lever: null };
+
+  const tpl = templates[FILES[kind]];
+  if (tpl) {
+    const m = tpl.clone(true);
+    let box = new THREE.Box3().setFromObject(m);
+    const size = box.getSize(new THREE.Vector3());
+    m.scale.setScalar((dx + 0.2) / Math.max(size.x, 0.01));
+    box = new THREE.Box3().setFromObject(m);
+    const center = box.getCenter(new THREE.Vector3());
+    m.position.set(-center.x, -box.min.y, -center.z);
+    g.add(m);
+    // Chỉ bóng đèn mới phát sáng; quạt, pin... không đổi màu khi có điện
+    if (kind === 'bulb' || kind === 'sunlamp') {
+      m.traverse((o) => { if (o.isMesh && o.material && o.material.emissive) info.glow.push(o.material); });
+      const hb = new THREE.Box3().setFromObject(m);
+      const halo = makeHalo();
+      halo.position.set(0, (hb.max.y - hb.min.y) * 0.6, 0);
+      halo.scale.setScalar(Math.max(1.6, hb.max.x - hb.min.x) * 1.4);
+      g.add(halo);
+      info.halo = halo;
+    }
+    info.rotor = m.getObjectByName('rotor') || null;
+  } else {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(dx - 0.1, 0.16, 0.22), mat(K.color));
+    body.position.y = 0.14;
+    g.add(body);
+
+    if (kind === 'battery') {
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), mat(0xd32f2f));
+      cap.position.set(-dx / 2 + 0.12, 0.2, 0);
+      g.add(cap);
+    }
+    if (kind === 'bulb' || kind === 'sunlamp') {
+      const gm = new THREE.MeshStandardMaterial({ color: 0xfff3d1, emissive: 0x000000 });
+      const globe = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 12), gm);
+      globe.position.y = 0.38;
+      g.add(globe);
+      info.glow.push(gm);
+      const halo = makeHalo();
+      g.add(halo);
+      info.halo = halo;
+    }
+    if (kind === 'fan' || kind === 'wind' || kind === 'hydro') {
+      const rotor = new THREE.Group();
+      const y = kind === 'wind' ? 0.85 : kind === 'fan' ? 0.55 : 0.3;
+      rotor.position.set(0, y, 0.12);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, y, 6), mat(0x555555));
+      pole.position.set(0, y / 2, 0);
+      g.add(pole);
+      if (kind === 'hydro') {
+        const t = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.08, 10), mat(0xff9800));
+        t.rotation.x = Math.PI / 2;
+        rotor.add(t);
+      } else {
+        for (let i = 0; i < 3; i++) {
+          const a = (i * 2 * Math.PI) / 3;
+          const len = kind === 'wind' ? 0.5 : 0.4;
+          const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, len, 0.02), mat(kind === 'wind' ? 0xffffff : 0x4fc3f7));
+          blade.position.set(Math.sin(a) * len / 2, Math.cos(a) * len / 2, 0);
+          blade.rotation.z = -a;
+          rotor.add(blade);
+        }
+      }
+      g.add(rotor);
+      info.rotor = rotor;
+    }
+    if (kind === 'solar') {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(dx * 0.9, 0.04, 0.3), mat(0x0d47a1));
+      panel.position.y = 0.36;
+      panel.rotation.x = -0.35;
+      g.add(panel);
+    }
+    if (kind === 'switch') {
+      const lever = new THREE.Group();
+      lever.position.set(0, 0.24, 0);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.3, 0.06), mat(0xffffff));
+      arm.position.y = 0.15;
+      lever.add(arm);
+      g.add(lever);
+      info.lever = lever;
+    }
+  }
+
+  // Hai chân cắm
+  for (const s of [-1, 1]) {
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.12, 6), SILVER);
+    pin.position.set((s * dx) / 2, 0.04, 0);
+    g.add(pin);
+  }
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return { group: g, info };
+}
+
+// ================= Trạng thái bảng =================
+let comps = [];
+let wires = [];
+let nextId = 1;
+let tool = { type: 'interact', kind: null };
+let wireStart = null;
+let hoverHole = null;
+let ghost = null;
+let tempLine = null;
+let pending = null;   // vật đang được nhấn giữ (linh kiện hoặc dây)
+let dragging = null;  // vật đang được kéo
+let boardDrag = null; // đang kéo cả bảng
+
+function occupiedSet(ignoreId) {
+  const s = new Set();
+  comps.forEach((c) => { if (c.id !== ignoreId) { s.add(c.k0); s.add(c.k1); } });
+  return s;
+}
+function canPlace(kind, c, r, ignoreId) {
+  const dx = KINDS[kind].dx;
+  if (c < 0 || c + dx >= COLS) return false;
+  const occ = occupiedSet(ignoreId);
+  return !occ.has(hk(c, r)) && !occ.has(hk(c + dx, r));
+}
+function placeComp(kind, c, r) {
+  const dx = KINDS[kind].dx;
+  const id = nextId++;
+  const { group, info } = buildComp(kind);
+  group.position.copy(compPos(kind, c, r));
+  group.userData.compId = id;
+  boardGroup.add(group);
+  comps.push({ id, kind, c, r, k0: hk(c, r), k1: hk(c + dx, r), group, info, closed: false });
+  wakeAll();
+}
+// ================= Dây mềm =================
+// Mỗi sợi dây là một chuỗi điểm. Hai đầu cố định ở lỗ cắm.
+// Mô phỏng theo kiểu ràng buộc vị trí:
+//   - trọng lực và quán tính (có lực cản để dây lắng nhanh, không đong đưa)
+//   - giới hạn độ dài tối đa: mỗi đoạn chỉ giãn thêm tối đa 15% (không đàn hồi, thả ra là nằm yên)
+//   - va chạm với bảng và thân linh kiện: đẩy điểm ra theo hướng gần nhất và triệt tiêu vận tốc khi chạm
+//   - các sợi dây khác nhau tách nhau bằng lưới không gian (chỉ xét các cặp ở gần)
+//   - sợi dây nằm yên đủ lâu thì ngủ, chỉ dựng lại hình khi có thay đổi
+const WIRE_N = 16;              // số điểm trên một sợi dây
+const WIRE_R = 0.03;            // bán kính một sợi dây (tách nhau khi khoảng cách nhỏ hơn 2R)
+const WIRE_GRAVITY = 0.0025;    // trọng lực mỗi khung hình
+const WIRE_DAMP = 0.96;         // lực cản: dây lắng nhanh
+const WIRE_ITER = 8;            // số vòng giải ràng buộc mỗi khung hình
+const WIRE_SLACK = 1.1;         // chiều dài gốc = 110% khoảng cách hai chân
+const WIRE_MAX_STRETCH = 1.15;  // kéo thêm tối đa 15%
+const WIRE_MAX_SPEED = 0.12;    // điểm đang kéo đi tối đa mỗi khung hình (không giật cục)
+const WIRE_FLOOR = 0.04;        // mặt bảng
+const WIRE_REST = 1e-4;         // chuyển động nhỏ hơn mức này được coi là đứng yên
+const WIRE_SLEEP = 20;          // số khung hình đứng yên trước khi ngủ
+
+function wakeAll() { wires.forEach((w) => { w.still = 0; }); }
+
+function addWire(a, b) {
+  const id = nextId++;
+  const pa = holePos(a), pb = holePos(b);
+  const L0 = pa.distanceTo(pb) * WIRE_SLACK;
+  const nodes = [], prev = [], start = [];
+  for (let i = 0; i < WIRE_N; i++) {
+    const t = i / (WIRE_N - 1);
+    const p = new THREE.Vector3().lerpVectors(pa, pb, t);
+    p.y = pa.y + Math.sin(Math.PI * t) * 0.1;
+    nodes.push(p);
+    prev.push(p.clone());
+    start.push(p.clone());
+  }
+  const mesh = new THREE.Mesh(
+    new THREE.BufferGeometry(),
+    new THREE.MeshStandardMaterial({ color: WIRE_COLORS[id % WIRE_COLORS.length] })
+  );
+  mesh.castShadow = true;
+  mesh.userData.wireId = id;
+  boardGroup.add(mesh);
+  const w = {
+    id, a, b, mesh, pa, pb, nodes, prev, start,
+    seg: L0 / (WIRE_N - 1),
+    grab: null, target: new THREE.Vector3(), still: 0, dirty: false,
+  };
+  wires.push(w);
+  rebuildWire(w);
+  return w;
+}
+
+function rebuildWire(w) {
+  const curve = new THREE.CatmullRomCurve3(w.nodes, false, 'centripetal');
+  w.mesh.geometry.dispose();
+  w.mesh.geometry = new THREE.TubeGeometry(curve, 32, 0.025, 6, false);
+  w.dirty = false;
+}
+
+// Điểm trên dây gần vị trí nhấn nhất (không tính hai đầu cố định)
+function nearestNode(w, point) {
+  let best = 1, bd = Infinity;
+  for (let i = 1; i < WIRE_N - 1; i++) {
+    const d = w.nodes[i].distanceTo(point);
+    if (d < bd) { bd = d; best = i; }
+  }
+  return best;
+}
+
+// Điểm đang kéo chỉ đi xa tối đa bằng độ dài dây cho phép
+function clampGrab(w) {
+  const k = w.grab, N = WIRE_N;
+  const maxA = k === 0 ? Infinity : k * w.seg * WIRE_MAX_STRETCH;
+  const maxB = k === N - 1 ? Infinity : (N - 1 - k) * w.seg * WIRE_MAX_STRETCH;
+  for (let pass = 0; pass < 2; pass++) {
+    let d = w.target.distanceTo(w.pa);
+    if (d > maxA) w.target.sub(w.pa).multiplyScalar(maxA / d).add(w.pa);
+    d = w.target.distanceTo(w.pb);
+    if (d > maxB) w.target.sub(w.pb).multiplyScalar(maxB / d).add(w.pb);
+  }
+  if (w.target.y < WIRE_FLOOR) w.target.y = WIRE_FLOOR;
+}
+
+// Khi chạm: triệt tiêu vận tốc theo phương va chạm để không rung
+function dampContact(w, i) {
+  const p = w.nodes[i], q = w.prev[i];
+  q.y = p.y;
+  q.x = p.x - (p.x - q.x) * 0.5;
+  q.z = p.z - (p.z - q.z) * 0.5;
+}
+
+// Giới hạn độ dài: mỗi đoạn không giãn quá WIRE_MAX_STRETCH lần chiều dài gốc
+function limitStretch(w) {
+  const N = WIRE_N, maxLen = w.seg * WIRE_MAX_STRETCH;
+  for (let i = 1; i < N - 1; i++) if (w.nodes[i].y < WIRE_FLOOR) w.nodes[i].y = WIRE_FLOOR;
+  if (w.grab !== 0) w.nodes[0].copy(w.pa);
+  if (w.grab !== N - 1) w.nodes[N - 1].copy(w.pb);
+  for (let i = 0; i < N - 1; i++) {
+    const a = w.nodes[i], b = w.nodes[i + 1];
+    const len = a.distanceTo(b);
+    if (len <= maxLen || len === 0) continue;
+    const k = ((len - maxLen) / len) * (w.snap ? 1 : 1.6);   // chỉnh quá mức để chuỗi hội tụ nhanh, rồi chỉnh chính xác
+    const dx = (b.x - a.x) * k, dy = (b.y - a.y) * k, dz = (b.z - a.z) * k;
+    const aFree = i !== 0 && i !== w.grab;
+    const bFree = i + 1 !== N - 1 && i + 1 !== w.grab;
+    if (aFree && bFree) {
+      a.x += dx * 0.5; a.y += dy * 0.5; a.z += dz * 0.5;
+      b.x -= dx * 0.5; b.y -= dy * 0.5; b.z -= dz * 0.5;
+    } else if (aFree) {
+      a.x += dx; a.y += dy; a.z += dz;
+    } else if (bFree) {
+      b.x -= dx; b.y -= dy; b.z -= dz;
+    }
+  }
+}
+
+// Va chạm với bảng và thân linh kiện
+function collideWire(w) {
+  const N = WIRE_N;
+  for (let i = 1; i < N - 1; i++) {
+    const p = w.nodes[i];
+    let hit = false;
+    if (p.y < WIRE_FLOOR) { p.y = WIRE_FLOOR; hit = true; }
+    for (const cp of comps) {
+      const K = KINDS[cp.kind];
+      const hx = (K.dx * CELL) / 2 + 0.12, hz = 0.14;
+      const top = cp.kind === 'bulb' || cp.kind === 'sunlamp' ? 0.6 : 0.3;
+      const cx = cp.group.position.x, cz = cp.group.position.z;
+      const ex = p.x - cx, ez = p.z - cz;
+      if (Math.abs(ex) < hx && Math.abs(ez) < hz && p.y < top) {
+        // đẩy ra theo mặt gần nhất
+        const up = top - p.y, left = ex + hx, right = hx - ex, back = ez + hz, front = hz - ez;
+        const m = Math.min(up, left, right, back, front);
+        if (m === up) p.y = top;
+        else if (m === left) p.x = cx - hx;
+        else if (m === right) p.x = cx + hx;
+        else if (m === back) p.z = cz - hz;
+        else p.z = cz + hz;
+        hit = true;
+      }
+    }
+    if (hit) { w.dirty = true; dampContact(w, i); }
+  }
+}
+
+// Tách các sợi dây khác nhau bằng lưới không gian: chỉ xét các điểm ở ô lân cận
+function separateWires() {
+  const cell = WIRE_R * 2;
+  const grid = new Map();
+  for (const w of wires) {
+    for (let i = 1; i < WIRE_N - 1; i++) {
+      const p = w.nodes[i];
+      const key = Math.floor(p.x / cell) + ',' + Math.floor(p.z / cell);
+      let list = grid.get(key);
+      if (!list) { list = []; grid.set(key, list); }
+      list.push({ w, i, p, code: w.id * 1000 + i });
+    }
+  }
+  const minD = cell;
+  const push = (w, i, ox, oy, oz) => {
+    if (i === w.grab) return;
+    const p = w.nodes[i], q = w.prev[i];
+    p.x += ox; p.y += oy; p.z += oz;
+    q.x += ox; q.y += oy; q.z += oz;
+    w.still = 0;
+    w.dirty = true;
+  };
+  grid.forEach((list, key) => {
+    const [cx, cz] = key.split(',').map(Number);
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oz = -1; oz <= 1; oz++) {
+        const other = grid.get((cx + ox) + ',' + (cz + oz));
+        if (!other) continue;
+        for (const A of list) {
+          for (const B of other) {
+            if (A.w === B.w || A.code >= B.code) continue;   // mỗi cặp xét đúng một lần
+            const d2 = A.p.distanceToSquared(B.p);
+            if (d2 >= minD * minD || d2 === 0) continue;
+            const d = Math.sqrt(d2);
+            const k = (minD - d) / 2 / d;
+            const dx = (A.p.x - B.p.x) * k, dy = (A.p.y - B.p.y) * k, dz = (A.p.z - B.p.z) * k;
+            push(A.w, A.i, dx, dy, dz);
+            push(B.w, B.i, -dx, -dy, -dz);
+          }
+        }
+      }
+    }
+  });
+}
+
+// Chạy mô phỏng mỗi khung hình
+function simulateWires() {
+  const awake = wires.filter((w) => w.still < WIRE_SLEEP || w.grab !== null);
+  if (!awake.length) return;
+  const N = WIRE_N;
+
+  awake.forEach((w) => {
+    for (let i = 0; i < N; i++) w.start[i].copy(w.nodes[i]);
+    // Trọng lực và quán tính
+    for (let i = 1; i < N - 1; i++) {
+      if (i === w.grab) continue;
+      const p = w.nodes[i], q = w.prev[i];
+      const vx = (p.x - q.x) * WIRE_DAMP, vy = (p.y - q.y) * WIRE_DAMP, vz = (p.z - q.z) * WIRE_DAMP;
+      q.copy(p);
+      p.set(p.x + vx, p.y + vy - WIRE_GRAVITY, p.z + vz);
+    }
+    // Điểm đang kéo đi theo con trỏ, có giới hạn tốc độ
+    if (w.grab !== null) {
+      clampGrab(w);
+      const p = w.nodes[w.grab];
+      const move = new THREE.Vector3().subVectors(w.target, p);
+      const d = move.length();
+      if (d > WIRE_MAX_SPEED) move.multiplyScalar(WIRE_MAX_SPEED / d);
+      w.prev[w.grab].copy(p);
+      p.add(move);
+    }
+  });
+
+  for (let it = 0; it < WIRE_ITER; it++) {
+    awake.forEach((w) => collideWire(w));
+    separateWires();
+    // Giới hạn độ dài chạy nhiều lần để lực kéo lan hết dọc sợi dây
+    for (let k = 0; k < 6; k++) awake.forEach((w) => limitStretch(w));
+  }
+  // Chỉnh chính xác lần cuối: không để đoạn nào vượt 115% dù chỉ một chút
+  for (let k = 0; k < 4; k++) awake.forEach((w) => { w.snap = true; limitStretch(w); w.snap = false; });
+
+  const awakeSet = new Set(awake);
+  awake.forEach((w) => {
+    let maxMove = 0;
+    for (let i = 0; i < N; i++) maxMove = Math.max(maxMove, w.nodes[i].distanceTo(w.start[i]));
+    w.still = maxMove < WIRE_REST && w.grab === null ? w.still + 1 : 0;
+  });
+  wires.forEach((w) => {
+    if (awakeSet.has(w) || w.dirty) rebuildWire(w);
+  });
+}
+
+// Linh kiện đang cắm ở lỗ này (nếu có)
+function legOwner(key) {
+  const cp = comps.find((c) => c.k0 === key || c.k1 === key);
+  return cp ? cp.id : null;
+}
+// Đang kéo mà thả vào chỗ không hợp lệ (lỗ có chân linh kiện, hoặc trùng đầu dây còn lại)
+function dropBlocked() {
+  if (!dragging || !hoverHole) return false;
+  if (dragging.comp) {
+    const cp = byId(dragging.comp);
+    return !!cp && !canPlace(cp.kind, hoverHole.c, hoverHole.r, cp.id);
+  }
+  if (dragging.end) {
+    const w = wires.find((x) => x.id === dragging.wire);
+    return !!w && !isFreeHole(hoverHole.key, w, dragging.end);
+  }
+  return false;
+}
+
+// Lỗ có thể cắm đầu dây: không có chân linh kiện và không trùng đầu còn lại của cùng sợi dây
+function isFreeHole(key, w, end) {
+  const other = end === 'a' ? w.b : w.a;
+  return !occupiedSet().has(key) && key !== other;
+}
+// Thả đầu dây: gắn vào lỗ mới nếu hợp lệ, không thì trả về lỗ cũ
+function reattachEnd(id, end) {
+  const w = wires.find((x) => x.id === id);
+  if (!w) return;
+  if (hoverHole && isFreeHole(hoverHole.key, w, end)) {
+    if (end === 'a') { w.a = hoverHole.key; w.pa = holePos(w.a); }
+    else { w.b = hoverHole.key; w.pb = holePos(w.b); }
+  }
+  const pin = end === 'a' ? w.pa : w.pb;
+  const idx = end === 'a' ? 0 : WIRE_N - 1;
+  w.nodes[idx].copy(pin);
+  w.prev[idx].copy(pin);
+  w.dirty = true;
+  w.still = 0;
+  wakeAll();
+}
+
+// Kéo linh kiện đến lỗ trống khác, hoặc kéo điểm trên dây để uốn
+function handleDrag(e) {
+  if (!pending) return;
+  if (!dragging) {
+    if (!moved(e)) return;
+    dragging = pending;
+  }
+  wakeAll();
+  if (dragging.comp) {
+    const cp = byId(dragging.comp);
+    if (cp && hoverHole && canPlace(cp.kind, hoverHole.c, hoverHole.r, cp.id)) {
+      const dx = KINDS[cp.kind].dx;
+      cp.c = hoverHole.c; cp.r = hoverHole.r;
+      cp.k0 = hoverHole.key; cp.k1 = hk(hoverHole.c + dx, hoverHole.r);
+      cp.target = compPos(cp.kind, hoverHole.c, hoverHole.r);
+    }
+  } else if (dragging.wire) {
+    const w = wires.find((x) => x.id === dragging.wire);
+    const p = boardPoint(e);
+    if (!w || !p) return;
+    if (dragging.end) {
+      w.grab = dragging.end === 'a' ? 0 : WIRE_N - 1;
+      if (hoverHole && isFreeHole(hoverHole.key, w, dragging.end)) w.target.copy(holePos(hoverHole.key));
+      else w.target.set(p.x, 0.25, p.z);
+    } else {
+      w.grab = dragging.idx;
+      w.target.set(p.x, 0.25, p.z);
+    }
+  }
+}
+
+function removeWire(id) {
+  const w = wires.find((x) => x.id === id);
+  if (!w) return;
+  boardGroup.remove(w.mesh);
+  w.mesh.geometry.dispose();
+  wires = wires.filter((x) => x.id !== id);
+}
+function removeComp(id) {
+  const c = comps.find((x) => x.id === id);
+  if (!c) return;
+  boardGroup.remove(c.group);
+  comps = comps.filter((x) => x.id !== id);
+}
+function clearAll() {
+  comps.forEach((c) => boardGroup.remove(c.group));
+  wires.forEach((w) => { boardGroup.remove(w.mesh); w.mesh.geometry.dispose(); });
+  comps = []; wires = []; clearWireStart();
+}
+
+// ================= Tính mạch =================
+// Đồ thị: lỗ cùng cột cùng nửa nối qua một nút "dải", hai hàng nguồn nối qua nút hàng
+function addE(adj, a, b, src) {
+  if (!adj.has(a)) adj.set(a, []);
+  if (!adj.has(b)) adj.set(b, []);
+  adj.get(a).push({ to: b, src });
+  adj.get(b).push({ to: a, src });
+}
+function buildAdj(sourceSet, opts) {
+  const adj = new Map();
+  for (let c = 0; c < COLS; c++) {
+    for (let r = 0; r < 5; r++) addE(adj, hk(c, r), 'T' + c + 'U', false);
+    for (let r = 5; r < 10; r++) addE(adj, hk(c, r), 'T' + c + 'L', false);
+    addE(adj, hk(c, RAIL_P), 'RP', false);
+    addE(adj, hk(c, RAIL_N), 'RN', false);
+  }
+  wires.forEach((w) => addE(adj, w.a, w.b, false));
+  comps.forEach((cp) => {
+    const K = KINDS[cp.kind];
+    if (K.switch) { if (cp.closed) addE(adj, cp.k0, cp.k1, false); return; }
+    if (K.load) {
+      if (!opts.skipLoads && cp.id !== opts.skipId) addE(adj, cp.k0, cp.k1, false);
+      return;
+    }
+    if (sourceSet.has(cp.id)) addE(adj, cp.k0, cp.k1, true);
+  });
+  return adj;
+}
+// Có đường từ a tới b đi qua ít nhất một nguồn?
+function poweredPath(adj, a, b) {
+  const seen = new Set([a + '|0']);
+  const queue = [[a, 0]];
+  while (queue.length) {
+    const [n, f] = queue.shift();
+    if (n === b && f === 1) return true;
+    for (const e of adj.get(n) || []) {
+      const nf = f || e.src ? 1 : 0;
+      const key = e.to + '|' + nf;
+      if (!seen.has(key)) { seen.add(key); queue.push([e.to, nf]); }
+    }
+  }
+  return false;
+}
+function reach(adj, a, b) {
+  const seen = new Set([a]);
+  const queue = [a];
+  while (queue.length) {
+    const n = queue.shift();
+    if (n === b) return true;
+    for (const e of adj.get(n) || []) if (!seen.has(e.to)) { seen.add(e.to); queue.push(e.to); }
+  }
+  return false;
+}
+function reachableSet(adj, starts) {
+  const seen = new Set(starts);
+  const queue = [...starts];
+  while (queue.length) {
+    const n = queue.shift();
+    for (const e of adj.get(n) || []) if (!seen.has(e.to)) { seen.add(e.to); queue.push(e.to); }
+  }
+  return seen;
+}
+const byId = (id) => comps.find((c) => c.id === id);
+function poweredLoad(L, sourceSet) {
+  return poweredPath(buildAdj(sourceSet, { skipId: L.id }), L.k0, L.k1);
+}
+function isShort(s) {
+  // nguồn bị nối tắt bằng dây/công tắc đóng, không qua thiết bị nào
+  return reach(buildAdj(new Set(), { skipLoads: true }), s.k0, s.k1);
+}
+function dist(a, b) { return a.group.position.distanceTo(b.group.position); }
+
+// Tính trạng thái mạch và độ sáng/vận hành của từng thiết bị theo công suất
+function evaluate(active, extra) {
+  let shorted = false;
+  comps.forEach((src) => { if (KINDS[src.kind].source && active.has(src.id) && isShort(src)) shorted = true; });
+
+  const lit = {};
+  comps.forEach((L) => { if (KINDS[L.kind].load) lit[L.id] = !shorted && poweredLoad(L, active); });
+
+  // Chia thành các nhóm liên thông: mỗi nhóm có nguồn cung và các thiết bị riêng
+  const adj = buildAdj(active, {});
+  const label = new Map();
+  let gid = 0;
+  const paint = (start) => {
+    if (label.has(start)) return label.get(start);
+    const id = gid++;
+    label.set(start, id);
+    const queue = [start];
+    while (queue.length) {
+      const n = queue.shift();
+      for (const e of adj.get(n) || []) if (!label.has(e.to)) { label.set(e.to, id); queue.push(e.to); }
+    }
+    return id;
+  };
+
+  const supply = {}, demand = {};
+  comps.forEach((c) => {
+    if (KINDS[c.kind].source && active.has(c.id)) {
+      const g = paint(c.k0);
+      const W = RATED[c.kind].W * (c.kind === 'solar' ? (extra.solar || 0) : 1);
+      supply[g] = (supply[g] || 0) + W;
+    }
+  });
+  comps.forEach((c) => {
+    if (KINDS[c.kind].load) {
+      const g = paint(c.k0);
+      if (lit[c.id]) demand[g] = (demand[g] || 0) + RATED[c.kind].W;
+    }
+  });
+
+  // Độ sáng = min(1, cung/cầu): nguồn dư thì không vượt định mức, nguồn thiếu thì giảm sáng
+  const bright = {}, srcFrac = {};
+  comps.forEach((c) => {
+    const g = label.get(c.k0);
+    const S = supply[g] || 0, D = demand[g] || 0;
+    if (KINDS[c.kind].load) bright[c.id] = lit[c.id] && S > 0 && D > 0 ? Math.min(1, S / D) : 0;
+    if (KINDS[c.kind].source && active.has(c.id)) srcFrac[c.id] = S > 0 ? Math.min(1, D / S) : 0;
+  });
+
+  const starts = [];
+  active.forEach((id) => { const c = byId(id); starts.push(c.k0, c.k1); });
+  const litNodes = reachableSet(adj, starts);
+  return { lit, bright, srcFrac, active, shorted, litNodes };
+}
+
+function solve() {
+  const sunC = comps.find((c) => c.kind === 'sunlamp');
+  const solarC = comps.find((c) => c.kind === 'solar');
+  const base = new Set(comps.filter((c) => KINDS[c.kind].source && c.kind !== 'solar').map((c) => c.id));
+  // Đèn dây tóc sáng bao nhiêu thì pin mặt trời phát được bấy nhiêu
+  const sunB = sunC ? (evaluate(base, { solar: 0 }).bright[sunC.id] || 0) : 0;
+  const active = new Set(base);
+  let solarOut = 0;
+  if (solarC && sunC && sunB > 0 && dist(solarC, sunC) < 3.6) {
+    active.add(solarC.id);
+    solarOut = sunB;
+  }
+  const res = evaluate(active, { solar: solarOut });
+  res.solarOut = solarOut;
+  return res;
+}
+
+// ================= Tương tác =================
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+function setNDC(e) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(ndc, camera);
+}
+function worldPoint(e) {
+  setNDC(e);
+  const p = new THREE.Vector3();
+  return raycaster.ray.intersectPlane(plane, p) ? p : null;
+}
+// Điểm trên bảng theo tọa độ cục bộ của bảng
+function boardPoint(e) {
+  const p = worldPoint(e);
+  return p ? p.sub(boardGroup.position) : null;
+}
+const LEG_HIT = 0.13;   // vùng chạm của chân linh kiện, rộng hơn lỗ trống (lỗ trống chỉ 0,1)
+function holeFromXZ(x, z) {
+  let legKey = null, ld = LEG_HIT;
+  for (const cp of comps) {
+    for (const key of [cp.k0, cp.k1]) {
+      const hp = holePos(key);
+      const d = Math.hypot(hp.x - x, hp.z - z);
+      if (d < ld) { ld = d; legKey = key; }
+    }
+  }
+  if (legKey) {
+    const { c, r } = parseKey(legKey);
+    return { c, r, key: legKey, leg: true };
+  }
+  const c = Math.round(x / CELL + (COLS - 1) / 2);
+  if (c < 0 || c >= COLS) return null;
+  let best = 0, bd = 1e9;
+  for (let r = 0; r < 12; r++) {
+    const d = Math.abs(ROW_Z[r] - z);
+    if (d < bd) { bd = d; best = r; }
+  }
+  if (bd > 0.1) return null;
+  return { c, r: best, key: hk(c, best) };
+}
+function findCompId(o) {
+  while (o) { if (o.userData && o.userData.compId) return o.userData.compId; o = o.parent; }
+  return null;
+}
+function pickObject(e) {
+  setNDC(e);
+  const wHits = raycaster.intersectObjects(wires.map((w) => w.mesh), false);
+  if (wHits.length) return { wire: wHits[0].object.userData.wireId };
+  const cHits = raycaster.intersectObjects(comps.map((c) => c.group), true);
+  if (cHits.length) return { comp: findCompId(cHits[0].object) };
+  return {};
+}
+
+function setWireStart(key) {
+  wireStart = key;
+  const geo = new THREE.BufferGeometry().setFromPoints([holePos(key), holePos(key)]);
+  tempLine = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x2e7d32 }));
+  boardGroup.add(tempLine);
+}
+function clearWireStart() {
+  wireStart = null;
+  if (tempLine) { boardGroup.remove(tempLine); tempLine.geometry.dispose(); tempLine = null; }
+}
+
+function setTool(type, kind = null) {
+  activePointers.clear();
+  cancelGesture();
+  tool = { type, kind };
+  controls.mouseButtons.LEFT = type === 'drag' ? THREE.MOUSE.ROTATE : null;
+  clearWireStart();
+  if (ghost) { boardGroup.remove(ghost); ghost = null; }
+  if (type === 'place') {
+    const built = buildComp(kind).group;
+    built.traverse((o) => {
+      if (o.isMesh) {
+        o.material = o.material.clone();
+        o.material.transparent = true;
+        o.material.opacity = 0.5;
+        o.castShadow = false;
+      }
+    });
+    ghost = built;
+    ghost.visible = false;
+    boardGroup.add(ghost);
+  }
+  document.querySelectorAll('[data-tool]').forEach((b) =>
+    b.classList.toggle('active', b.dataset.tool === type));
+  document.querySelectorAll('[data-part]').forEach((b) =>
+    b.classList.toggle('active', type === 'place' && b.dataset.part === kind));
+  updateHint();
+}
+
+function updateHint() {
+  const h = document.getElementById('hint');
+  if (tool.type === 'place') h.textContent = 'Chạm một lỗ để đặt ' + KINDS[tool.kind].label.toLowerCase() + '. Chân linh kiện cắm vào 2 lỗ trống.';
+  else if (tool.type === 'drag') h.textContent = 'Kéo linh kiện sang lỗ trống khác. Kéo đầu dây tới lỗ khác để đổi điểm nối, hoặc kéo giữa dây để uốn.';
+  else if (tool.type === 'delete') h.textContent = 'Bấm vào dây hoặc linh kiện để xóa.';
+  else if (tool.type === 'wire') h.textContent = 'Chạm lỗ đầu rồi chạm lỗ cuối để nối dây. Nút Hủy thao tác để thoát.';
+  else h.textContent = 'Chạm công tắc để đóng/mở, chạm linh kiện để xem thông số. Kéo ngoài bảng để xoay góc nhìn.';
+}
+
+const down = { x: 0, y: 0 };
+// ----- Chuột và cảm ứng -----
+const activePointers = new Set();
+// Ngưỡng coi là kéo: ngón tay rung nhiều hơn chuột nên cho ngưỡng lớn hơn
+function moved(e) {
+  const slop = e.pointerType === 'touch' ? 14 : 6;
+  return Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y) > slop;
+}
+function onBoardArea(wp) {
+  const lx = wp.x - boardGroup.position.x, lz = wp.z - boardGroup.position.z;
+  return Math.abs(lx) < 4.9 && Math.abs(lz + 0.3) < 2.0;
+}
+function updateHover(e) {
+  const p = boardPoint(e);
+  hoverHole = p ? holeFromXZ(p.x, p.z) : null;
+}
+function cancelGesture() {
+  pending = null;
+  dragging = null;
+  boardDrag = null;
+  wires.forEach((w) => { w.grab = null; });
+  controls.enabled = true;
+}
+
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  activePointers.add(e.pointerId);
+  // Hai ngón trở lên: để OrbitControls xử lý phóng to và xoay góc nhìn
+  if (activePointers.size > 1) { cancelGesture(); return; }
+  down.x = e.clientX; down.y = e.clientY;
+  pending = null;
+  controls.enabled = true;
+  stopCamTween();
+  updateHover(e);                  // chạm vào đâu thì biết lỗ đó ngay, không cần di chuột trước
+  const wp = worldPoint(e);
+  const onBoard = !!wp && onBoardArea(wp);
+  if (tool.type === 'drag') {
+    setNDC(e);
+    const wh = raycaster.intersectObjects(wires.map((w) => w.mesh), false);
+    if (wh.length) {
+      const w = wires.find((x) => x.id === wh[0].object.userData.wireId);
+      const pt = wh[0].point.clone().sub(boardGroup.position);
+      const dA = pt.distanceTo(w.pa), dB = pt.distanceTo(w.pb);
+      if (Math.min(dA, dB) < 0.22) pending = { wire: w.id, end: dA <= dB ? 'a' : 'b' };
+      else pending = { wire: w.id, idx: nearestNode(w, pt) };
+      controls.enabled = false;
+    } else {
+      const obj = pickObject(e);
+      const compId = obj.comp || (hoverHole && hoverHole.leg ? legOwner(hoverHole.key) : null);
+      if (compId) {
+        pending = { comp: compId };
+        controls.enabled = false;
+      } else if (onBoard) {
+        boardDrag = { x: wp.x, z: wp.z };   // kéo cả bảng
+        controls.enabled = false;
+      }
+    }
+  } else if (onBoard) {
+    controls.enabled = false;             // chạm trên bảng để nối dây, không xoay góc nhìn
+  }
+  if (pending || boardDrag) renderer.domElement.setPointerCapture(e.pointerId);
+}, true);
+
+function endPointer(e) {
+  activePointers.delete(e.pointerId);
+  if (activePointers.size > 0) { cancelGesture(); return; }
+  if (dragging && dragging.end) {
+    if (e.type === 'pointercancel') hoverHole = null; else updateHover(e);
+    reattachEnd(dragging.wire, dragging.end);
+  }
+  const wasDragging = !!dragging;
+  const wasPan = !!boardDrag;
+  cancelGesture();
+  if (e.type === 'pointercancel') return;
+  if (wasDragging || wasPan) return;
+  if (moved(e)) return;
+  onClick(e);
+}
+// Nhả chuột/ngón ở bất kỳ đâu (kể cả trên bảng công cụ) đều được ghi nhận, không để trạng thái "đang nhấn" bị kẹt
+window.addEventListener('pointerup', (e) => {
+  if (e.button !== 0 || !activePointers.has(e.pointerId)) return;
+  endPointer(e);
+});
+window.addEventListener('pointercancel', (e) => {
+  if (!activePointers.has(e.pointerId)) return;
+  activePointers.delete(e.pointerId);
+  cancelGesture();
+});
+
+renderer.domElement.addEventListener('pointermove', (e) => {
+  const p = boardPoint(e);
+  hoverHole = p ? holeFromXZ(p.x, p.z) : null;
+  handleDrag(e);
+  if (boardDrag) {
+    const wp = worldPoint(e);
+    if (wp) {
+      boardGroup.position.x += wp.x - boardDrag.x;
+      boardGroup.position.z += wp.z - boardDrag.z;
+      boardDrag.x = wp.x; boardDrag.z = wp.z;
+    }
+  }
+
+  if (ghost) {
+    if (hoverHole) {
+      const ok = canPlace(tool.kind, hoverHole.c, hoverHole.r);
+      ghost.visible = true;
+      ghost.position.copy(compPos(tool.kind, hoverHole.c, hoverHole.r));
+      ghost.traverse((o) => { if (o.isMesh) o.material.emissive.setHex(ok ? 0x003300 : 0x330000); });
+    } else ghost.visible = false;
+  }
+  if (tempLine && wireStart && hoverHole) {
+    tempLine.geometry.setFromPoints([holePos(wireStart), holePos(hoverHole.key)]);
+  }
+});
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') setTool('interact');
+});
+
+function onClick(e) {
+  if (tool.type === 'drag') {
+    const obj = pickObject(e);
+    if (obj.comp) showCard(obj.comp);
+    return;
+  }
+  if (tool.type === 'delete') {
+    const obj = pickObject(e);
+    if (obj.wire) removeWire(obj.wire);
+    else if (obj.comp) removeComp(obj.comp);
+    return;
+  }
+  if (tool.type === 'place') {
+    if (hoverHole && canPlace(tool.kind, hoverHole.c, hoverHole.r)) {
+      placeComp(tool.kind, hoverHole.c, hoverHole.r);
+    }
+    return;
+  }
+  // Chế độ Tương tác: bật tắt công tắc, chạm linh kiện để xem thông số. Không nối dây.
+  if (tool.type === 'interact') {
+    const obj = pickObject(e);
+    if (obj.comp) {
+      const cp = byId(obj.comp);
+      if (cp && KINDS[cp.kind].switch) cp.closed = !cp.closed;
+      if (cp) showCard(cp.id);
+    }
+    return;
+  }
+  // Chế độ Nối dây: chạm lỗ đầu rồi chạm lỗ cuối. Không bật tắt, không xem thông số.
+  if (hoverHole) {
+    if (!wireStart) setWireStart(hoverHole.key);
+    else {
+      if (hoverHole.key !== wireStart) addWire(wireStart, hoverHole.key);
+      clearWireStart();
+    }
+  } else clearWireStart();
+}
+
+// ================= Giao diện =================
+const partsDiv = document.getElementById('parts');
+Object.keys(KINDS).forEach((k) => {
+  const b = document.createElement('button');
+  b.textContent = KINDS[k].label;
+  b.dataset.part = k;
+  b.onclick = () => setTool('place', k);
+  partsDiv.appendChild(b);
+});
+document.querySelectorAll('[data-tool]').forEach((b) => {
+  b.onclick = () => setTool(b.dataset.tool);
+});
+document.getElementById('clear').onclick = () => { clearAll(); setTool('interact'); document.getElementById('sampleName').textContent = ''; };
+
+// ================= Mạch mẫu =================
+// parts: [loại, cột, hàng] với chân thứ nhất ở (cột, hàng); wires: [c1, r1, c2, r2]
+const SAMPLES = [
+  {
+    name: 'Pin - công tắc - bóng đèn nối tiếp',
+    parts: [['battery', 2, 0], ['switch', 8, 0], ['bulb', 13, 0]],
+    wires: [[5, 0, 8, 0], [10, 0, 13, 0], [16, 0, 2, 0]],
+    closeSwitch: true,
+  },
+  {
+    name: 'Pin nuôi hai bóng đèn mắc song song',
+    parts: [['battery', 2, 0], ['bulb', 8, 0], ['bulb', 8, 6]],
+    wires: [[2, 0, 8, 0], [5, 0, 11, 0], [2, 0, 8, 6], [5, 0, 11, 6]],
+  },
+  {
+    name: 'Đèn dây tóc chiếu pin mặt trời, pin mặt trời thắp bóng đèn',
+    parts: [['battery', 2, 0], ['sunlamp', 8, 0], ['solar', 14, 0], ['bulb', 20, 6]],
+    wires: [[5, 0, 8, 0], [11, 0, 2, 0], [14, 0, 20, 6], [17, 0, 23, 6]],
+  },
+  {
+    name: 'Thủy điện và điện gió mắc song song cấp cho quạt và bóng đèn',
+    parts: [['hydro', 2, 0], ['wind', 2, 6], ['fan', 8, 0], ['bulb', 14, 0]],
+    wires: [[2, 0, 2, 6], [5, 0, 5, 6], [5, 0, 8, 0], [11, 0, 2, 0], [5, 0, 14, 0], [17, 0, 2, 0]],
+  },
+  {
+    name: 'Ví dụ chập mạch (sai): nối tắt hai cực pin',
+    parts: [['battery', 2, 0]],
+    wires: [[2, 0, 5, 0]],
+  },
+];
+
+function loadSample(s) {
+  clearAll();
+  setTool('interact');
+  s.parts.forEach(([kind, c, r]) => placeComp(kind, c, r));
+  s.wires.forEach(([c1, r1, c2, r2]) => addWire(hk(c1, r1), hk(c2, r2)));
+  if (s.closeSwitch) comps.forEach((cp) => { if (cp.kind === 'switch') cp.closed = true; });
+  document.getElementById('sampleName').textContent = 'Đang mở: ' + s.name;
+}
+
+const samplesDiv = document.getElementById('samples');
+SAMPLES.forEach((s, i) => {
+  const b = document.createElement('button');
+  b.textContent = 'Mạch ' + (i + 1);
+  b.title = s.name;
+  b.onclick = () => loadSample(s);
+  samplesDiv.appendChild(b);
+});
+
+// ================= Hoạt ảnh và đo chuyển động =================
+// Mọi thay đổi trạng thái đều đi qua bộ nội suy (lerp) để không bị giật
+function animateComp(cp, res) {
+  const I = cp.info, K = KINDS[cp.kind];
+  const A = cp.anim || (cp.anim = { lever: cp.closed ? 0 : 0.7, glow: 0, spin: 0, drop: 0 });
+  // Linh kiện rơi nhẹ vào vị trí khi vừa đặt
+  A.drop += (1 - A.drop) * 0.15;
+  // Trượt mượt khi kéo đến lỗ mới
+  if (cp.target) {
+    const dx = cp.target.x - cp.group.position.x, dz = cp.target.z - cp.group.position.z;
+    if (Math.hypot(dx, dz) > 0.002) wakeAll();
+    cp.group.position.x += dx * 0.25;
+    cp.group.position.z += dz * 0.25;
+  }
+  cp.group.position.y = (1 - A.drop) * 0.9;
+  // Công tắc: cần gạt đổi vị trí mượt
+  if (I.lever) {
+    A.lever += ((cp.closed ? 0 : 0.7) - A.lever) * 0.18;
+    I.lever.rotation.z = A.lever;
+  }
+  // Độ sáng đổi dần theo công suất thực nhận được
+  const b = K.load ? (res.bright[cp.id] || 0) : 0;
+  A.glow += (b - A.glow) * 0.12;
+  if (I.halo) I.halo.material.opacity = A.glow * 0.9;
+  I.glow.forEach((m) => m.emissive.setRGB(A.glow, A.glow * 0.7, A.glow * 0.28));
+  // Quay theo tải: quạt theo công suất nhận được, nguồn theo phần công suất đang dùng
+  const frac = K.source ? (res.srcFrac[cp.id] || 0) : b;
+  const target = SPIN[cp.kind] ? SPIN[cp.kind] * frac : 0;
+  A.spin += (target - A.spin) * 0.05;
+  if (I.rotor) I.rotor.rotation.z -= A.spin;
+  recordMotion(cp, A);
+}
+
+// Đo vị trí pixel trên màn hình của từng linh kiện qua các khung hình
+const motion = new Map();
+function pixelOf(cp) {
+  const v = cp.group.getWorldPosition(new THREE.Vector3());
+  v.project(camera);
+  return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight };
+}
+function recordMotion(cp, A) {
+  let m = motion.get(cp.id);
+  if (!m) { m = { kind: cp.kind, pts: [], vals: [] }; motion.set(cp.id, m); }
+  m.pts.push(pixelOf(cp));
+  m.vals.push(A.lever + A.glow + A.spin + A.drop);
+  if (m.pts.length > 120) { m.pts.shift(); m.vals.shift(); }
+}
+// Gọi checkMotion() trong console (F12). Trả về bảng: vận tốc, gia tốc pixel,
+// bước nhảy lớn nhất của trạng thái mỗi khung hình. Bước nhảy > 0.3 nghĩa là giật.
+window.checkMotion = function () {
+  const report = [];
+  motion.forEach((m, id) => {
+    let maxV = 0, maxA = 0, maxStep = 0, prevV = null;
+    for (let i = 1; i < m.pts.length; i++) {
+      const vx = m.pts[i].x - m.pts[i - 1].x, vy = m.pts[i].y - m.pts[i - 1].y;
+      const v = Math.hypot(vx, vy);
+      maxV = Math.max(maxV, v);
+      if (prevV) maxA = Math.max(maxA, Math.abs(v - prevV.v));
+      prevV = { v };
+      maxStep = Math.max(maxStep, Math.abs(m.vals[i] - m.vals[i - 1]));
+    }
+    report.push({
+      id, linhKien: KINDS[m.kind].label,
+      vanTocPxToiDa: +maxV.toFixed(2),
+      giaTocPxToiDa: +maxA.toFixed(2),
+      buocNhayTrangThai: +maxStep.toFixed(3),
+      mượt: maxStep < 0.3 ? 'có' : 'KHÔNG (giật)'
+    });
+  });
+  console.table(report);
+  return report;
+};
+
+// ================= Thông số, thẻ thông tin và camera =================
+const DESC = {
+  battery: 'Nguồn một chiều. Cực + có nắp đỏ, cực - không có nắp.',
+  wind: 'Máy phát điện gió mini, quay khi đang phát điện.',
+  hydro: 'Máy phát thủy điện mini, dòng nước làm tuabin quay.',
+  solar: 'Tấm pin mặt trời, chỉ phát điện khi đèn dây tóc sáng gần nó.',
+  sunlamp: 'Đèn dây tóc đóng vai trò mặt trời cho pin mặt trời.',
+  bulb: 'Bóng đèn dây tóc, sáng khi nhận điện.',
+  fan: 'Quạt điện, quay khi nhận điện.',
+  switch: 'Công tắc, đóng hoặc mở mạch.',
+};
+let lastRes = { bright: {}, srcFrac: {}, lit: {}, solarOut: 0 };
+let selectedId = null;
+let camTween = null;
+let boardReset = false;
+
+// Tính các thông số hiển thị theo định mức và trạng thái hiện tại
+function measure(cp, res) {
+  const K = KINDS[cp.kind], R = RATED[cp.kind];
+  if (K.switch) {
+    return [
+      ['Trạng thái', cp.closed ? 'Đóng, dẫn điện' : 'Mở, hở mạch'],
+      ['Điện trở', cp.closed ? '≈ 0 Ω' : 'rất lớn (hở)'],
+    ];
+  }
+  if (K.load) {
+    const b = res.bright[cp.id] || 0;
+    const Rr = (R.V * R.V) / R.W;          // Ω = V² / W
+    const V = R.V * Math.sqrt(b);            // điện áp đang đặt lên thiết bị
+    const I = V / Rr;                        // A = V / Ω
+    return [
+      ['Điện áp định mức', R.V + ' V'],
+      ['Công suất định mức', R.W + ' W'],
+      ['Điện áp đang có', V.toFixed(2) + ' V'],
+      ['Dòng điện', I.toFixed(3) + ' A'],
+      ['Công suất thực', (b * R.W).toFixed(2) + ' W'],
+      ['Điện trở', Rr.toFixed(1) + ' Ω'],
+    ];
+  }
+  const avail = R.W * (cp.kind === 'solar' ? (res.solarOut || 0) : 1);
+  const P = (res.srcFrac[cp.id] || 0) * avail;
+  return [
+    ['Điện áp định mức', R.V + ' V'],
+    ['Công suất tối đa', avail.toFixed(2) + ' W'],
+    ['Đang cung cấp', P.toFixed(2) + ' W'],
+    ['Dòng điện ra', (P / R.V).toFixed(3) + ' A'],
+    ['Điện trở trong', 'không đáng kể'],
+  ];
+}
+
+function showCard(id) {
+  selectedId = id;
+  focusComp(byId(id));
+}
+function updateCard() {
+  const card = document.getElementById('card');
+  const cp = selectedId ? byId(selectedId) : null;
+  if (!cp) { card.classList.remove('show'); return; }
+  card.classList.add('show');
+  document.getElementById('cardName').textContent = KINDS[cp.kind].label;
+  document.getElementById('cardDesc').textContent = DESC[cp.kind];
+  document.getElementById('cardVals').innerHTML = measure(cp, lastRes)
+    .map(([a, b]) => '<tr><td>' + a + '</td><td align="right"><b>' + b + '</b></td></tr>').join('');
+}
+
+// Camera: bay tới linh kiện, hoặc về góc nhìn mặc định
+function focusComp(cp) {
+  const p = cp.group.getWorldPosition(new THREE.Vector3());
+  camTween = {
+    target: p.clone().add(new THREE.Vector3(0, 0.3, 0)),
+    pos: p.clone().add(new THREE.Vector3(0, 2.6, 2.4)),
+  };
+}
+function resetView() {
+  camTween = { target: new THREE.Vector3(0, 0, 0), pos: new THREE.Vector3(0, 8, 7) };
+}
+function stopCamTween() { camTween = null; }
+function updateCamera() {
+  if (camTween) {
+    controls.target.lerp(camTween.target, 0.12);
+    camera.position.lerp(camTween.pos, 0.12);
+    if (controls.target.distanceTo(camTween.target) < 0.01 && camera.position.distanceTo(camTween.pos) < 0.01) {
+      camTween = null;
+    }
+  }
+  if (boardReset) {
+    boardGroup.position.lerp(new THREE.Vector3(), 0.12);
+    if (boardGroup.position.length() < 0.005) { boardGroup.position.set(0, 0, 0); boardReset = false; }
+  }
+}
+
+// ================= Vòng lặp =================
+const holeDefault = 0x2a2a2a;
+function frame() {
+  requestAnimationFrame(frame);
+  const res = solve();
+  lastRes = res;
+
+  // Linh kiện
+  comps.forEach((cp) => animateComp(cp, res));
+
+  simulateWires();
+  // Dây: sáng khi nối với nguồn đang hoạt động
+  wires.forEach((w) => {
+    w.mesh.material.emissive.setHex(res.litNodes.has(w.a) ? 0x665500 : 0x000000);
+  });
+
+  // Lỗ: đổi màu khi trỏ vào hoặc đang chờ nối dây
+  Object.keys(holeMeshes).forEach((k) => {
+    const m = holeMeshes[k].material;
+    let e = 0x000000;
+    if (k === wireStart) e = 0x2e7d32;
+    else if (hoverHole && k === hoverHole.key) e = dropBlocked() ? 0xc62828 : 0xffeb3b;
+    m.emissive.setHex(e);
+  });
+
+  // Trạng thái
+  const info = document.getElementById('info');
+  const sources = comps.filter((c) => KINDS[c.kind].source);
+  const litCount = Object.values(res.lit).filter(Boolean).length;
+  if (sources.length === 0) info.textContent = 'Trạng thái: Chưa có nguồn điện trên bảng';
+  else if (res.shorted) info.textContent = 'Trạng thái: CHẬP MẠCH! Hai cực nguồn đang bị nối tắt';
+  else if (litCount > 0) {
+    const parts = comps.filter((c) => KINDS[c.kind].load && res.lit[c.id])
+      .map((c) => KINDS[c.kind].label + ' ' + Math.round((res.bright[c.id] || 0) * 100) + '%');
+    info.textContent = 'Mạch kín. Vận hành: ' + parts.join(', ');
+  }
+  else info.textContent = 'Trạng thái: Mạch hở, chưa có đường đi kín qua thiết bị';
+
+  if (ghost && !ghost.visible) { /* không làm gì */ }
+  updateCamera();
+  updateCard();
+  controls.update();
+  renderer.render(scene, camera);
+}
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+document.getElementById('resetView').onclick = resetView;
+document.getElementById('cancelTool').onclick = () => setTool('interact');
+document.getElementById('resetBoard').onclick = () => { boardReset = true; };
+document.getElementById('cardClose').onclick = () => { selectedId = null; };
+document.getElementById('helpBtn').onclick = () => document.getElementById('helpPanel').classList.toggle('show');
+setTool('interact');
+frame();
+</script>
+</body>
+</html>
