@@ -231,39 +231,18 @@ for (let c = 0; c < COLS; c++) {
 // ================= Nạp GLB (nếu có) =================
 const gltfLoader = new THREE.GLTFLoader();
 const templates = {};
-// Tự nhận biết linh kiện từ tên file: ví dụ battery__pin.glb, fan.glb, incandescent_light_bulb.glb
-const KIND_KEYWORDS = [
-  ['sunlamp', ['sunlamp', 'den-mat-troi', 'den_mat_troi', 'den mat troi', 'den day toc', 'den-day-toc']],
-  ['solar',   ['solar', 'mat-troi', 'mat_troi', 'mat troi']],
-  ['battery', ['battery', 'pin-aa', 'pin_aa']],
-  ['bulb',    ['bulb', 'bong-den', 'bong_den', 'incandescent']],
-  ['fan',     ['fan', 'quat']],
-  ['wind',    ['wind', 'gio']],
-  ['hydro',   ['hydro', 'thuy']],
-  ['switch',  ['switch', 'cong-tac', 'cong_tac']],
-];
-function kindFromFile(path) {
-  const name = path.split('/').pop().toLowerCase().replace(/đ/g, 'd').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const hit = KIND_KEYWORDS.find(([, words]) => words.some((w) => name.includes(w)));
-  return hit ? hit[0] : null;
-}
-// Đọc danh sách model từ glb-manifest.json (tạo bằng make_manifest.py). Không có thì thử các tên mặc định.
-async function loadAllModels() {
-  let files = [];
-  try {
-    const r = await fetch('glb-manifest.json', { cache: 'no-cache' });
-    if (r.ok) files = await r.json();
-  } catch (e) { /* mở trực tiếp từ ổ đĩa: không đọc được manifest */ }
-  if (!files.length) files = Object.values(FILES).map((f) => 'models/' + f + '.glb');
-  files.forEach((path) => {
-    const kind = kindFromFile(path);
-    if (!kind) { console.warn('Bỏ qua (không nhận ra linh kiện):', path); return; }
-    gltfLoader.load(path, (g) => {
-      if (!templates[kind]) templates[kind] = g.scene;   // file đầu tiên của loại đó được dùng
-    }, undefined, () => console.warn('Không tải được:', path));
-  });
-}
-loadAllModels();
+// Tên file model dùng cho từng linh kiện (nằm trong thư mục models/ cạnh circuit-board.html)
+const MODEL_FILES = {
+  battery: 'battery.glb',
+  fan: 'dc_fan_4x4cm_-_quat_tan_nhiet_4x4cm.glb',
+  bulb: 'incandescent_light_bulb.glb',
+};
+Object.entries(MODEL_FILES).forEach(([kind, file]) => {
+  gltfLoader.load('models/' + file,
+    (g) => { templates[kind] = g.scene; },
+    undefined,
+    () => console.warn('Không tải được model:', file));
+});
 
 // ================= Tạo linh kiện =================
 function makeHalo() {
@@ -297,6 +276,7 @@ function buildComp(kind) {
   const tpl = templates[kind] || (kind === 'sunlamp' ? templates.bulb : null);
   if (tpl) {
     const m = tpl.clone(true);
+    if (kind === 'fan') m.rotation.x = -Math.PI / 2;   // model quạt có trục đứng: xoay để trục nằm theo Z
     let box = new THREE.Box3().setFromObject(m);
     const size = box.getSize(new THREE.Vector3());
     m.scale.setScalar((dx + 0.2) / Math.max(size.x, 0.01));
