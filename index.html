@@ -69,6 +69,11 @@
   <b id="cardName"></b>
   <div id="cardDesc" style="color:#444;margin-top:2px"></div>
   <table id="cardVals"></table>
+  <div id="battOpts" style="display:none;margin-top:8px;border-top:1px solid #ddd;padding-top:6px">
+    <div>Số viên: <span id="battCount"></span></div>
+    <div>Loại pin: <span id="battType"></span></div>
+    <div>Kiểu pin: <select id="battVariant" style="font-size:13px"></select></div>
+  </div>
   <div id="cardFoot">V: điện áp (mức đẩy của điện). A: dòng điện (lượng điện chạy qua mỗi giây). Ω: điện trở (mức cản dòng). W: công suất (điện năng dùng hoặc cung cấp mỗi giây). Đây là mô phỏng đơn giản để học khái niệm.</div>
 </div>
 <div id="info">Trạng thái: -</div>
@@ -80,6 +85,7 @@
     <li><b>Chung:</b> chuột trái hoặc chạm để đặt linh kiện, tương tác hoặc nối dây theo công cụ đang chọn. Chuột phải kéo, hoặc một ngón kéo ngoài bảng, để xoay góc nhìn. Lăn chuột hoặc hai ngón để phóng to. Esc hoặc nút Hủy thao tác để thoát.</li>
     <li><b>Kéo thả (công cụ riêng):</b> giữ chuột trên linh kiện rồi kéo đến lỗ khác. Giữ chuột trên khoảng bảng trống để kéo cả bảng. Giữ chuột ngoài bảng để xoay góc nhìn.</li>
     <li><b>Tương tác (công cụ riêng):</b> chạm công tắc để bật tắt, chạm linh kiện để xem thông số.</li>
+    <li><b>Hộp pin:</b> chạm pin để chọn 1-4 viên, loại AA hoặc AAA, và kiểu pin. Điện áp = 1,5 V × số viên.</li>
     <li><b>Xem thông số:</b> bấm vào linh kiện để camera bay tới và hiện thông số (V, A, W, Ω) ở góc phải dưới.</li>
     <li><b>Bảng breadboard:</b> các lỗ cùng cột, cùng nửa bảng được nối với nhau. Hai hàng sát mép (đỏ và xanh) là đường cấp nguồn.</li>
   </ul>
@@ -233,13 +239,16 @@ const gltfLoader = new THREE.GLTFLoader();
 const templates = {};
 // Tên file model dùng cho từng linh kiện (nằm trong thư mục models/ cạnh circuit-board.html)
 const MODEL_FILES = {
-  battery: 'battery.glb',
+  battery: 'battery__rechargeable_battery_set.glb',
   fan: 'dc_fan_4x4cm_-_quat_tan_nhiet_4x4cm.glb',
   bulb: 'incandescent_light_bulb.glb',
 };
 Object.entries(MODEL_FILES).forEach(([kind, file]) => {
   gltfLoader.load('models/' + file,
-    (g) => { templates[kind] = g.scene; },
+    (g) => {
+      templates[kind] = g.scene;
+      if (kind === 'battery') comps.filter((c) => c.kind === 'battery').forEach(rebuildComp);
+    },
     undefined,
     () => console.warn('Không tải được model:', file));
 });
@@ -267,13 +276,113 @@ function makeHalo() {
 const SILVER = new THREE.MeshStandardMaterial({ color: 0xbdbdbd, metalness: 0.6, roughness: 0.3 });
 const mat = (c) => new THREE.MeshStandardMaterial({ color: c });
 
-function buildComp(kind) {
+// ---------- Hộp pin: 1-4 viên, loại AA/AAA, kiểu pin lấy từ file gốc ----------
+const CELL_LEN = { AA: 0.8, AAA: 0.7 };     // chiều dài viên pin trong mô phỏng
+const CELL_VOLT = 1.5;                       // mỗi viên 1,5 V
+const CELL_WATT = { AA: 1.5, AAA: 0.8 };     // công suất mỗi viên (số minh họa)
+const CAP_FACTOR = { Amazan: 1.0, Ansfrau: 0.9, Mitsusubi: 1.1, Blender: 0.95, Ikae: 1.0, Battria: 0.9, Varita: 1.05 };
+const BATT = { list: null, cache: {} };
+
+// Điện áp và công suất thực của một linh kiện (pin theo số viên và loại, các loại khác theo định mức)
+function ratingOf(cp) {
+  if (cp.kind === 'battery' && cp.cells) {
+    const f = CAP_FACTOR[cp.variant] || 1;
+    return { V: CELL_VOLT * cp.cells, W: cp.cells * CELL_WATT[cp.cellType] * f };
+  }
+  return RATED[cp.kind];
+}
+
+// Danh sách viên pin trong file gốc, ví dụ "AA Amazan_0" -> loại AA, kiểu Amazan
+function batteryCatalog() {
+  if (!BATT.list) {
+    if (!templates.battery) return [];
+    templates.battery.updateMatrixWorld(true);
+    const list = [];
+    templates.battery.traverse((o) => {
+      // Trình nạp GLB đổi dấu cách thành dấu gạch dưới: chấp nhận cả hai dạng
+      const m = /^(AAA?)[\s_]+(.+?)(_\d+)?$/.exec(o.name);
+      if (m && o.children.length) list.push({ type: m[1], brand: m[2].replace(/_/g, ' ').trim(), node: o });
+    });
+    BATT.list = list;
+  }
+  return BATT.list;
+}
+
+// Một viên pin đã căn: nằm ngang dọc trục X, cực + ở đầu -X, tâm ở gốc tọa độ
+function cellTemplate(item) {
+  const key = item.node.name;
+  if (BATT.cache[key]) return BATT.cache[key];
+  const N = item.node;
+  N.updateMatrixWorld(true);
+  const p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+  N.matrixWorld.decompose(p, q, sc);
+  const cell = N.clone(true);
+  cell.position.copy(p); cell.quaternion.copy(q); cell.scale.copy(sc);
+  const root = new THREE.Group();
+  root.add(cell);
+  root.updateMatrixWorld(true);
+  let box = new THREE.Box3().setFromObject(root);
+  let size = box.getSize(new THREE.Vector3());
+  if (size.y >= size.x && size.y >= size.z) root.rotation.z = Math.PI / 2;        // trục dài Y -> X
+  else if (size.z >= size.x && size.z >= size.y) root.rotation.y = Math.PI / 2;   // trục dài Z -> X
+  root.updateMatrixWorld(true);
+  box = new THREE.Box3().setFromObject(root);
+  size = box.getSize(new THREE.Vector3());
+  const c = box.getCenter(new THREE.Vector3());
+  root.position.copy(c).negate();
+  const holder = new THREE.Group();
+  holder.add(root);
+  holder.scale.setScalar(CELL_LEN[item.type] / size.x);
+  const out = { obj: holder, diameter: Math.max(size.y, size.z) * holder.scale.x };
+  BATT.cache[key] = out;
+  return out;
+}
+
+// Hai chân cắm: cực + bên trái (pins[0]), cực - bên phải (pins[1])
+function addPins(g, dx, info) {
+  info.pins = [];
+  for (const s of [-1, 1]) {
+    const m = new THREE.MeshStandardMaterial({ color: 0xbdbdbd, metalness: 0.6, roughness: 0.3, emissive: 0x000000 });
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.12, 6), m);
+    pin.position.set((s * dx) / 2, 0.04, 0);
+    g.add(pin);
+    info.pins.push(m);
+  }
+}
+
+function buildBatteryGroup(cp) {
+  const items = batteryCatalog().filter((x) => x.type === cp.cellType);
+  const item = items.find((x) => x.brand === cp.variant) || items[0];
+  if (!item) return null;
+  const tpl = cellTemplate(item);
+  const N = cp.cells, D = tpl.diameter;
+  const dx = KINDS.battery.dx * CELL;
+  const g = new THREE.Group();
+  const info = { glow: [], rotor: null, lever: null, pins: [] };
+  const base = new THREE.Mesh(new THREE.BoxGeometry(dx - 0.1, 0.06, N * D + 0.06), mat(0x263238));
+  base.position.y = 0.07;
+  g.add(base);
+  for (let i = 0; i < N; i++) {
+    const cell = tpl.obj.clone(true);
+    cell.position.set(0, 0.1 + D / 2, (i - (N - 1) / 2) * D);
+    g.add(cell);
+  }
+  addPins(g, dx, info);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return { group: g, info };
+}
+
+function buildComp(kind, opt = {}) {
+  if (kind === 'battery' && opt.cells) {
+    const bb = buildBatteryGroup(opt);
+    if (bb) return bb;
+  }
   const K = KINDS[kind];
   const dx = K.dx * CELL;
   const g = new THREE.Group();
   const info = { glow: [], rotor: null, lever: null };
 
-  const tpl = templates[kind] || (kind === 'sunlamp' ? templates.bulb : null);
+  const tpl = kind === 'battery' ? null : (templates[kind] || (kind === 'sunlamp' ? templates.bulb : null));
   if (tpl) {
     const m = tpl.clone(true);
     if (kind === 'fan') m.rotation.x = -Math.PI / 2;   // model quạt có trục đứng: xoay để trục nằm theo Z
@@ -357,11 +466,7 @@ function buildComp(kind) {
   }
 
   // Hai chân cắm
-  for (const s of [-1, 1]) {
-    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.12, 6), SILVER);
-    pin.position.set((s * dx) / 2, 0.04, 0);
-    g.add(pin);
-  }
+  addPins(g, dx, info);
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   return { group: g, info };
 }
@@ -393,11 +498,12 @@ function canPlace(kind, c, r, ignoreId) {
 function placeComp(kind, c, r) {
   const dx = KINDS[kind].dx;
   const id = nextId++;
-  const { group, info } = buildComp(kind);
+  const opt = kind === 'battery' ? { cells: 4, cellType: 'AA', variant: null } : {};
+  const { group, info } = buildComp(kind, opt);
   group.position.copy(compPos(kind, c, r));
   group.userData.compId = id;
   boardGroup.add(group);
-  comps.push({ id, kind, c, r, k0: hk(c, r), k1: hk(c + dx, r), group, info, closed: false });
+  comps.push({ id, kind, c, r, k0: hk(c, r), k1: hk(c + dx, r), group, info, closed: false, ...opt });
   wakeAll();
 }
 // ================= Dây mềm =================
@@ -825,11 +931,12 @@ function evaluate(active, extra) {
     return id;
   };
 
-  const supply = {}, demand = {};
+  const supply = {}, demand = {}, volt = {};
   comps.forEach((c) => {
     if (KINDS[c.kind].source && active.has(c.id)) {
       const g = paint(c.k0);
-      const W = RATED[c.kind].W * (c.kind === 'solar' ? (extra.solar || 0) : 1);
+      const W = ratingOf(c).W * (c.kind === 'solar' ? (extra.solar || 0) : 1);
+      volt[g] = Math.max(volt[g] || 0, ratingOf(c).V);
       supply[g] = (supply[g] || 0) + W;
     }
   });
@@ -845,7 +952,7 @@ function evaluate(active, extra) {
   comps.forEach((c) => {
     const g = label.get(c.k0);
     const S = supply[g] || 0, D = demand[g] || 0;
-    if (KINDS[c.kind].load) bright[c.id] = lit[c.id] && S > 0 && D > 0 ? Math.min(1, S / D) : 0;
+    if (KINDS[c.kind].load) bright[c.id] = lit[c.id] && S > 0 && D > 0 ? Math.min(1, S / D) * Math.min(1, (volt[g] || 0) / 6) ** 2 : 0;
     if (KINDS[c.kind].source && active.has(c.id)) srcFrac[c.id] = S > 0 ? Math.min(1, D / S) : 0;
   });
 
@@ -1272,7 +1379,7 @@ window.checkMotion = function () {
 
 // ================= Thông số, thẻ thông tin và camera =================
 const DESC = {
-  battery: 'Nguồn một chiều. Cực + có nắp đỏ, cực - không có nắp.',
+  battery: 'Hộp pin 1-4 viên. Cực + ở đầu trái (có nắp đỏ), cực - ở đầu phải.',
   wind: 'Máy phát điện gió mini, quay khi đang phát điện.',
   hydro: 'Máy phát thủy điện mini, dòng nước làm tuabin quay.',
   solar: 'Tấm pin mặt trời, chỉ phát điện khi đèn dây tóc sáng gần nó.',
@@ -1288,7 +1395,7 @@ let boardReset = false;
 
 // Tính các thông số hiển thị theo định mức và trạng thái hiện tại
 function measure(cp, res) {
-  const K = KINDS[cp.kind], R = RATED[cp.kind];
+  const K = KINDS[cp.kind], R = ratingOf(cp);
   if (K.switch) {
     return [
       ['Trạng thái', cp.closed ? 'Đóng, dẫn điện' : 'Mở, hở mạch'],
@@ -1323,6 +1430,55 @@ function measure(cp, res) {
 function showCard(id) {
   selectedId = id;
   focusComp(byId(id));
+  refreshBattOpts(byId(id));
+}
+// Dựng lại linh kiện sau khi đổi tùy chọn (giữ nguyên vị trí)
+function rebuildComp(cp) {
+  const pos = cp.group.position.clone();
+  boardGroup.remove(cp.group);
+  const { group, info } = buildComp(cp.kind, cp);
+  group.position.copy(pos);
+  group.userData.compId = cp.id;
+  boardGroup.add(group);
+  cp.group = group;
+  cp.info = info;
+  wakeAll();
+}
+// Bảng tùy chọn pin trong thẻ thông tin
+function refreshBattOpts(cp) {
+  const box = document.getElementById('battOpts');
+  if (!box) return;
+  if (!cp || cp.kind !== 'battery') { box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  const countDiv = document.getElementById('battCount');
+  const typeDiv = document.getElementById('battType');
+  countDiv.innerHTML = ''; typeDiv.innerHTML = '';
+  [1, 2, 3, 4].forEach((n) => {
+    const b = document.createElement('button');
+    b.textContent = n;
+    if (cp.cells === n) b.classList.add('active');
+    b.onclick = () => { cp.cells = n; rebuildComp(cp); refreshBattOpts(cp); };
+    countDiv.appendChild(b);
+  });
+  ['AA', 'AAA'].forEach((t) => {
+    const b = document.createElement('button');
+    b.textContent = t;
+    if (cp.cellType === t) b.classList.add('active');
+    b.onclick = () => { cp.cellType = t; cp.variant = null; rebuildComp(cp); refreshBattOpts(cp); };
+    typeDiv.appendChild(b);
+  });
+  const sel = document.getElementById('battVariant');
+  sel.innerHTML = '';
+  const items = batteryCatalog().filter((x) => x.type === cp.cellType);
+  if (!items.length) { sel.innerHTML = '<option>(đang tải model...)</option>'; return; }
+  items.forEach((it) => {
+    const o = document.createElement('option');
+    o.value = it.brand;
+    o.textContent = it.brand;
+    if ((cp.variant || items[0].brand) === it.brand) o.selected = true;
+    sel.appendChild(o);
+  });
+  sel.onchange = () => { cp.variant = sel.value; rebuildComp(cp); refreshBattOpts(cp); };
 }
 function updateCard() {
   const card = document.getElementById('card');
@@ -1378,12 +1534,23 @@ function frame() {
   });
 
   // Lỗ: đổi màu khi trỏ vào hoặc đang chờ nối dây
+  const pinGlow = tool.type === 'wire' || tool.type === 'drag';
+  const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 250);
+  comps.forEach((cp) => {
+    if (!cp.info.pins) return;
+    cp.info.pins.forEach((m, i) => {
+      if (!pinGlow) { m.emissive.setHex(0); return; }
+      const col = cp.kind === 'battery' ? (i === 0 ? [1, 0.25, 0.25] : [0.3, 0.55, 1]) : [0.3, 0.85, 0.95];
+      m.emissive.setRGB(col[0] * pulse, col[1] * pulse, col[2] * pulse);
+    });
+  });
+  const occ = occupiedSet();
   Object.keys(holeMeshes).forEach((k) => {
     const m = holeMeshes[k].material;
-    let e = 0x000000;
-    if (k === wireStart) e = 0x2e7d32;
-    else if (hoverHole && k === hoverHole.key) e = dropBlocked() ? 0xc62828 : 0xffeb3b;
-    m.emissive.setHex(e);
+    if (k === wireStart) m.emissive.setHex(0x2e7d32);
+    else if (hoverHole && k === hoverHole.key) m.emissive.setHex(dropBlocked() ? 0xc62828 : 0xffeb3b);
+    else if (pinGlow && !occ.has(k)) m.emissive.setRGB(0, 0.2 * pulse, 0.3 * pulse);
+    else m.emissive.setHex(0);
   });
 
   // Trạng thái
